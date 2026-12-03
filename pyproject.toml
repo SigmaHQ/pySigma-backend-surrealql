@@ -12,7 +12,7 @@ packages = [
 
 [tool.poetry.dependencies]
 python = "^3.11"
-pysigma = "^0.11"
+pysigma = "^2.2.0"
 
 [tool.poetry.group.dev.dependencies]
 black = "^24.1"
@@ -38,7 +38,7 @@ authors = [
 license = {text = "LGPL-3.0-only"}
 requires-python = ">=3.11,<4.0"
 dependencies = [
-    "pysigma>=0.11",
+    "pysigma>=2.2.0,<3.0",
 ]
 name = "pySigma-backend-surrealql"
 version = "0.1.0"
