@@ -16,6 +16,16 @@ This project is currently maintained by:
 * [obviouslynotraffa](https://github.com/obviouslynotraffa/)
 
 
+### Integration tests
+
+`tests/test_backend_surrealql_connect.py` runs converted queries against a real SurrealDB instance. Start one with:
+
+```
+docker run --rm -p 8000:8000 surrealdb/surrealdb:v2 start --user root --pass root memory
+```
+
+The tests are skipped if SurrealDB is not reachable at `SURREALDB_URL` (default `http://localhost:8000`), unless `SURREALDB_REQUIRED` is set, as in CI.
+
 ### Known issues/limitations
 * This [issue](https://github.com/obviouslynotraffa/pySigma-backend-surrealql/issues/1)
 * In the future, `AND` or `OR` lists could be converted into the `IN` operator, but this is not a priority for now

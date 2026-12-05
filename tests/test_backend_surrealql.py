@@ -26,7 +26,7 @@ def test_surrealql_and_expression(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE fieldA='valueA' AND fieldB='valueB';"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA')) AND (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB'));"]
     )
 
 
@@ -49,7 +49,7 @@ def test_surrealql_or_expression(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE fieldA='valueA' OR fieldB='valueB';"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA')) OR (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB'));"]
     )
 
 
@@ -76,7 +76,7 @@ def test_surrealql_and_or_expression(surrealql_backend: SurrealQLBackend):
             )
         )
         == [
-            "SELECT * FROM <TABLE_NAME> WHERE (fieldA='valueA1' OR fieldA='valueA2') AND (fieldB='valueB1' OR fieldB='valueB2');"
+            "SELECT * FROM <TABLE_NAME> WHERE ((type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA1')) OR (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA2'))) AND ((type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB1')) OR (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB2')));"
         ]
     )
 
@@ -103,7 +103,7 @@ def test_surrealql_or_and_expression(surrealql_backend: SurrealQLBackend):
             )
         )
         == [
-            "SELECT * FROM <TABLE_NAME> WHERE (fieldA='valueA1' AND fieldB='valueB1') OR (fieldA='valueA2' AND fieldB='valueB2');"
+            "SELECT * FROM <TABLE_NAME> WHERE ((type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA1')) AND (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB1'))) OR ((type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA2')) AND (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('valueB2')));"
         ]
     )
 
@@ -129,7 +129,7 @@ def test_surrealql_in_expression(surrealql_backend: SurrealQLBackend):
             )
         )
         == [
-            "SELECT * FROM <TABLE_NAME> WHERE fieldA='valueA' OR fieldA='valueB' OR (fieldA IS NOT NONE AND string::starts_with(fieldA,'valueC'));"
+            "SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA')) OR (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueB')) OR (type::is::string(fieldA) AND string::starts_with(string::lowercase(fieldA),string::lowercase('valueC')));"
         ]
     )
 
@@ -152,7 +152,7 @@ def test_surrealql_regex_query(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE fieldA=/foo.*bar/ AND fieldB='foo';"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE fieldA=/foo.*bar/ AND (type::is::string(fieldB) AND string::lowercase(fieldB)=string::lowercase('foo'));"]
     )
 
 
@@ -173,7 +173,7 @@ def test_surrealql_cidr_query(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE (field IS NOT NONE AND string::starts_with(field,'192.168.'));"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(field) AND string::starts_with(string::lowercase(field),string::lowercase('192.168.')));"]
     )
 
 
@@ -194,7 +194,7 @@ def test_surrealql_field_name_with_whitespace(surrealql_backend: SurrealQLBacken
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE field_name='value';"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(field_name) AND string::lowercase(field_name)=string::lowercase('value'));"]
     )
 
 
@@ -215,7 +215,7 @@ def test_surrealql_value_contains(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE (fieldA IS NOT NONE AND string::contains(fieldA,'valueA'));"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::contains(string::lowercase(fieldA),string::lowercase('valueA')));"]
     )
 
 
@@ -236,7 +236,7 @@ def test_surrealql_value_startswith(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE (fieldA IS NOT NONE AND string::starts_with(fieldA,'valueA'));"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::starts_with(string::lowercase(fieldA),string::lowercase('valueA')));"]
     )
 
 
@@ -257,7 +257,7 @@ def test_surrealql_value_endswith(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE (fieldA IS NOT NONE AND string::ends_with(fieldA,'valueA'));"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::ends_with(string::lowercase(fieldA),string::lowercase('valueA')));"]
     )
 
 
@@ -306,4 +306,97 @@ def test_surrealql_fts_keywords_num(surrealql_backend: SurrealQLBackend):
     assert (
         str(e.value)
         == "Value-only number expressions (i.e Full Text Search or 'keywords' search) are not supported by the backend."
+    )
+
+
+def test_surrealql_not_expression(surrealql_backend: SurrealQLBackend):
+    assert (
+        surrealql_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    fieldA: valueA
+                filter:
+                    fieldB|cased: valueB
+                condition: sel and not filter
+        """
+            )
+        )
+        == [
+            "SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::lowercase(fieldA)=string::lowercase('valueA')) AND (!(fieldB='valueB'));"
+        ]
+    )
+
+
+def test_surrealql_not_and_expression(surrealql_backend: SurrealQLBackend):
+    assert (
+        surrealql_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    fieldA|cased: valueA
+                    fieldB|cased: valueB
+                condition: not sel
+        """
+            )
+        )
+        == ["SELECT * FROM <TABLE_NAME> WHERE ! (fieldA='valueA' AND fieldB='valueB');"]
+    )
+
+
+def test_surrealql_cased_modifiers(surrealql_backend: SurrealQLBackend):
+    assert (
+        surrealql_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    fieldA|cased|startswith: valueA
+                    fieldB|cased|endswith: valueB
+                    fieldC|cased|contains: valueC
+                condition: sel
+        """
+            )
+        )
+        == [
+            "SELECT * FROM <TABLE_NAME> WHERE (type::is::string(fieldA) AND string::starts_with(fieldA,'valueA')) AND (type::is::string(fieldB) AND string::ends_with(fieldB,'valueB')) AND (type::is::string(fieldC) AND string::contains(fieldC,'valueC'));"
+        ]
+    )
+
+
+def test_surrealql_compare_expression(surrealql_backend: SurrealQLBackend):
+    assert (
+        surrealql_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    fieldA|lte: 3
+                condition: sel
+        """
+            )
+        )
+        == ["SELECT * FROM <TABLE_NAME> WHERE (type::is::number(fieldA) AND fieldA <= 3);"]
     )

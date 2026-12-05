@@ -47,7 +47,7 @@ class SurrealQLBackend(TextQueryBackend):
     token_separator: str = " "  # Separator inserted between all boolean operators
     or_token: ClassVar[str] = "OR"  # Token used for OR operations
     and_token: ClassVar[str] = "AND"  # Token used for AND operations
-    not_token: ClassVar[str] = "NOT"  # Token used for NOT operations
+    not_token: ClassVar[str] = "!"  # Token used for NOT operations (SurrealQL has no NOT keyword)
     eq_token: ClassVar[str] = "="  # Token used for equality comparison
 
 
@@ -82,13 +82,35 @@ class SurrealQLBackend(TextQueryBackend):
         }
     )
     
-    ## String matching operators. if none is appropriate eq_token is used.
-    ### We need to check if the field is not NONE before using the string functions,
-    ### because SurrealDB throws an Error if the field is NONE.
-    startswith_expression: ClassVar[str] = "({field} IS NOT NONE AND string::starts_with({field},{value}))"
-    endswith_expression: ClassVar[str] = "({field} IS NOT NONE AND string::ends_with({field},{value}))"
-    contains_expression: ClassVar[str] = "({field} IS NOT NONE AND string::contains({field},{value}))"
+    ## String matching operators.
+    ### Sigma string matching is case-insensitive, therefore both sides are lowercased. The type
+    ### check comes first because the string functions fail on values that are not strings, e.g.
+    ### NONE for missing fields (AND is evaluated short-circuit).
+    eq_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::lowercase({field})=string::lowercase({value}))"
+    )
+    startswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::starts_with(string::lowercase({field}),string::lowercase({value})))"
+    )
+    endswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::ends_with(string::lowercase({field}),string::lowercase({value})))"
+    )
+    contains_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::contains(string::lowercase({field}),string::lowercase({value})))"
+    )
     wildcard_match_expression: ClassVar[str] = "({field} IS NOT NONE AND string::matches({field},{value}))"
+
+    ## Case-sensitive string matching operators (cased modifier)
+    case_sensitive_match_expression: ClassVar[str] = "{field}={value}"
+    case_sensitive_startswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::starts_with({field},{value}))"
+    )
+    case_sensitive_endswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::ends_with({field},{value}))"
+    )
+    case_sensitive_contains_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::contains({field},{value}))"
+    )
 
     ## Wildcard matching expressions(Not supported by SurrealQL)
     # wildcard_match_str_expression: ClassVar[str] = "{field}=/{value}/"
@@ -114,8 +136,9 @@ class SurrealQLBackend(TextQueryBackend):
     )
 
     # Numeric comparison operators
+    # In SurrealDB, NONE and NULL are lower than any number, therefore the type is checked first.
     compare_op_expression: ClassVar[str] = (
-        "{field} {operator} {value}"  # Compare operation query as format string with placeholders {field}, {operator} and {value}
+        "(type::is::number({field}) AND {field} {operator} {value})"  # Compare operation query as format string with placeholders {field}, {operator} and {value}
     )
 
     # Mapping between CompareOperators elements and strings used as replacement for {operator} in compare_op_expression
@@ -196,6 +219,18 @@ class SurrealQLBackend(TextQueryBackend):
         """ Escape and quote field name """
         return field_name.replace(" ", "_")
 
+
+    def convert_condition_not(
+        self, cond: ConditionNOT, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression, None]:
+        """Negation with '!' binds tighter than comparisons, so the negated expression is always grouped."""
+        arg = cond.args[0]
+        if arg is not None and arg.__class__ not in self.precedence:
+            expr = self.convert_condition(arg, state)
+            if isinstance(expr, DeferredQueryExpression):  # pragma: no cover
+                return expr.negate()
+            return self.not_token + self.group_expression.format(expr=expr)
+        return super().convert_condition_not(cond, state)
 
     # TODO: not sure, but could not be handled in SurrealDB
     def convert_condition_val_str(

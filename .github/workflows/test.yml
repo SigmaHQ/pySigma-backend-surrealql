@@ -14,6 +14,9 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Start SurrealDB
+        if: ${{ runner.os == 'Linux' }}
+        run: docker run -d --name surrealdb -p 8000:8000 surrealdb/surrealdb:v2 start --user root --pass root memory
       - uses: actions/checkout@v7
       - name: Install Poetry
         run: pipx install poetry
@@ -24,7 +27,19 @@ jobs:
           cache: poetry
       - name: Install dependencies
         run: poetry install
+      - name: Wait for SurrealDB
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/health && exit 0
+            sleep 1
+          done
+          docker logs surrealdb
+          exit 1
       - name: Run tests
+        env:
+          # Integration tests against SurrealDB must not be skipped where the container runs.
+          SURREALDB_REQUIRED: ${{ runner.os == 'Linux' && '1' || '' }}
         run: poetry run pytest --cov=sigma --cov-report term --cov-report xml:cov.xml -vv
       - name: Store coverage for badge
         if: ${{ runner.os == 'Linux' }}
