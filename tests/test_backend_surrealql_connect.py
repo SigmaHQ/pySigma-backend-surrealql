@@ -170,10 +170,6 @@ detection:
 """,
             {"2"},
             id="not",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="SurrealQL has no NOT keyword (negation is '!'), the generated query is rejected with a parse error",
-            ),
         ),
         pytest.param(
             """
@@ -275,10 +271,6 @@ detection:
 """,
             {"2"},
             id="compare-lte",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="In SurrealDB NONE < number is true, so records without the field match less-than comparisons",
-            ),
         ),
         pytest.param(
             """
@@ -342,10 +334,6 @@ detection:
 """,
             {"3"},
             id="case-insensitive-equals",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Sigma string matching is case-insensitive, the backend generates case-sensitive comparisons",
-            ),
         ),
         pytest.param(
             """
@@ -355,10 +343,61 @@ detection:
 """,
             {"3"},
             id="case-insensitive-contains",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Sigma string matching is case-insensitive, the backend generates case-sensitive comparisons",
-            ),
+        ),
+        pytest.param(
+            """
+    sel:
+        casefield|cased: MixedCase
+    condition: sel
+""",
+            {"3"},
+            id="cased-equals",
+        ),
+        pytest.param(
+            """
+    sel:
+        casefield|cased: mixedcase
+    condition: sel
+""",
+            set(),
+            id="cased-equals-no-match",
+        ),
+        pytest.param(
+            """
+    sel:
+        casefield|cased|contains: dCa
+    condition: sel
+""",
+            {"3"},
+            id="cased-contains",
+        ),
+        pytest.param(
+            """
+    sel:
+        fieldA: valueA
+        fieldB: valueB
+    condition: not sel
+""",
+            {"2", "3"},
+            id="not-and",
+        ),
+        pytest.param(
+            """
+    sel:
+        image|endswith: '.exe'
+    condition: not sel
+""",
+            {"3"},
+            id="not-missing-field",
+        ),
+        pytest.param(
+            """
+    sel:
+        fieldA|lt: 5
+    condition: sel
+""",
+            set(),
+            id="compare-string-field",
         ),
     ],
 )
