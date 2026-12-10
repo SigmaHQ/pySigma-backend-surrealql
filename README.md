@@ -11,6 +11,8 @@ It supports the following output formats:
 
 * **default**: plain SurrealQL queries
 
+The queried table is set with the backend option `table`, e.g. `sigma convert -t surrealql -O table=events …` or `SurrealQLBackend(table="events")`. Table names that are not plain identifiers are quoted with backticks. Without the option, queries contain the placeholder `<TABLE_NAME>`.
+
 This project is currently maintained by:
 
 * [obviouslynotraffa](https://github.com/obviouslynotraffa/)
