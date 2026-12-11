@@ -4,15 +4,14 @@ from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 from sigma.rule import SigmaRule
 from sigma.conversion.base import TextQueryBackend
 from sigma.conditions import (
+    ConditionFieldEqualsValueExpression,
     ConditionItem,
     ConditionAND,
     ConditionOR,
     ConditionNOT,
     ConditionValueExpression
 )
-from sigma.types import (
-    SigmaCompareExpression
-)
+from sigma.types import SigmaCompareExpression, SigmaString, SpecialChars
 import re
 from typing import ClassVar, Dict, Tuple, Pattern, Any, Optional, Union
 
@@ -82,17 +81,40 @@ class SurrealQLBackend(TextQueryBackend):
         }
     )
     
-    ## String matching operators. if none is appropriate eq_token is used.
-    ### We need to check if the field is not NONE before using the string functions,
-    ### because SurrealDB throws an Error if the field is NONE.
-    startswith_expression: ClassVar[str] = "({field} IS NOT NONE AND string::starts_with({field},{value}))"
-    endswith_expression: ClassVar[str] = "({field} IS NOT NONE AND string::ends_with({field},{value}))"
-    contains_expression: ClassVar[str] = "({field} IS NOT NONE AND string::contains({field},{value}))"
-    wildcard_match_expression: ClassVar[str] = "({field} IS NOT NONE AND string::matches({field},{value}))"
+    ## String matching
+    ### Sigma matches strings case-insensitively by default. Case-insensitive expressions compare
+    ### the lowercased field value with the lowercased Sigma value. The |cased modifier selects the
+    ### case_sensitive_* expressions. Values with wildcards in other positions than at the start or
+    ### end are matched with an anchored regular expression via string::matches.
+    ### The string functions throw an error on NONE, NULL and non-string values, therefore each
+    ### expression is guarded with type::is::string.
+    eq_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::lowercase({field}) = {value})"
+    )
+    startswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::starts_with(string::lowercase({field}),{value}))"
+    )
+    endswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::ends_with(string::lowercase({field}),{value}))"
+    )
+    contains_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::contains(string::lowercase({field}),{value}))"
+    )
+    wildcard_match_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::matches({field},{regex}))"
+    )
 
-    ## Wildcard matching expressions(Not supported by SurrealQL)
-    # wildcard_match_str_expression: ClassVar[str] = "{field}=/{value}/"
-    # wildcard_match_num_expression: ClassVar[str] = "{field} LIKE '%{value}%'"
+    case_sensitive_match_expression: ClassVar[str] = "{field}={value}"
+    case_sensitive_startswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::starts_with({field},{value}))"
+    )
+    case_sensitive_endswith_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::ends_with({field},{value}))"
+    )
+    case_sensitive_contains_expression: ClassVar[str] = (
+        "(type::is::string({field}) AND string::contains({field},{value}))"
+    )
+    case_sensitive_wildcard_match_expression: ClassVar[str] = wildcard_match_expression
 
     ## Regular expressions
     # Regular expression query as format string with placeholders {field}, {regex}, {flag_x} where x
@@ -196,6 +218,81 @@ class SurrealQLBackend(TextQueryBackend):
         """ Escape and quote field name """
         return field_name.replace(" ", "_")
 
+
+    def convert_wildcard_regex(self, value: SigmaString, case_sensitive: bool) -> str:
+        """Convert a string value with wildcards into an anchored regular expression as quoted
+        SurrealQL string literal."""
+        regex = "^" + value.to_regex().to_plain() + "$"
+        if not case_sensitive:
+            regex = "(?i)" + regex
+        escaped = regex.replace(self.escape_char, self.escape_char * 2).replace(
+            self.str_quote, self.escape_char + self.str_quote
+        )
+        return self.quote_string(escaped)
+
+    def convert_string_match(
+        self,
+        cond: ConditionFieldEqualsValueExpression,
+        state: ConversionState,
+        case_sensitive: bool,
+    ) -> str:
+        """Conversion of field = string value expressions, case-insensitive or case-sensitive."""
+        value = cond.value
+        if not isinstance(value, SigmaString):  # pragma: no cover
+            raise TypeError(f"Expected SigmaString for cond.value, got {type(value)}")
+        if case_sensitive:
+            match_expression = self.case_sensitive_match_expression
+            startswith_expression = self.case_sensitive_startswith_expression
+            endswith_expression = self.case_sensitive_endswith_expression
+            contains_expression = self.case_sensitive_contains_expression
+            wildcard_match_expression = self.case_sensitive_wildcard_match_expression
+        else:
+            match_expression = self.eq_expression
+            startswith_expression = self.startswith_expression
+            endswith_expression = self.endswith_expression
+            contains_expression = self.contains_expression
+            wildcard_match_expression = self.wildcard_match_expression
+
+        if not value.contains_special():
+            expr = match_expression
+        elif (
+            value.startswith(SpecialChars.WILDCARD_MULTI)
+            and value.endswith(SpecialChars.WILDCARD_MULTI)
+            and len(value) >= 2
+            and not value[1:-1].contains_special()
+        ):
+            expr = contains_expression
+            value = value[1:-1]
+        elif value.endswith(SpecialChars.WILDCARD_MULTI) and not value[:-1].contains_special():
+            expr = startswith_expression
+            value = value[:-1]
+        elif value.startswith(SpecialChars.WILDCARD_MULTI) and not value[1:].contains_special():
+            expr = endswith_expression
+            value = value[1:]
+        else:
+            return wildcard_match_expression.format(
+                field=self.escape_and_quote_field(cond.field),
+                regex=self.convert_wildcard_regex(value, case_sensitive),
+            )
+
+        if not case_sensitive:
+            value = value.lower()
+        return expr.format(
+            field=self.escape_and_quote_field(cond.field),
+            value=self.convert_value_str(value, state),
+        )
+
+    def convert_condition_field_eq_val_str(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression]:
+        """Case-insensitive string matching (Sigma default)."""
+        return self.convert_string_match(cond, state, case_sensitive=False)
+
+    def convert_condition_field_eq_val_str_case_sensitive(
+        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression]:
+        """Case-sensitive string matching (|cased modifier)."""
+        return self.convert_string_match(cond, state, case_sensitive=True)
 
     # TODO: not sure, but could not be handled in SurrealDB
     def convert_condition_val_str(
