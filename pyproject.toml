@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "pySigma-backend-surrealql"
-version = "0.1.0"
+version = "0.2.0"
 description = "pySigma surrealql backend"
 readme = "README.md"
 authors = ["obviouslynotraffa"]
@@ -41,7 +41,7 @@ dependencies = [
     "pysigma>=2.2.0,<3.0",
 ]
 name = "pySigma-backend-surrealql"
-version = "0.1.0"
+version = "0.2.0"
 description = "pySigma surrealql backend"
 
 [project.urls]
