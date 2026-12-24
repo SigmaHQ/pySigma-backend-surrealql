@@ -1,3 +1,4 @@
+from sigma.types import SigmaRegularExpression
 from sigma.conversion.deferred import DeferredQueryExpression
 from sigma.conversion.state import ConversionState
 from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
@@ -190,6 +191,46 @@ class SurrealQLBackend(TextQueryBackend):
         """Finalize query by setting up the structure."""
         sqlite_query = f"SELECT * FROM {self.table} WHERE {query};"
         return sqlite_query
+
+    def convert_condition_not(
+        self, cond: ConditionNOT, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression, None]:
+        """SurrealQL only accepts NOT in front of a parenthesized expression (NOT a = 1 is a parse
+        error), therefore single negated expressions are grouped as well."""
+        arg = cond.args[0]
+        if arg is None or arg.__class__ in self.precedence:
+            return super().convert_condition_not(cond, state)
+        expr = self.convert_condition(arg, state)
+        if isinstance(expr, DeferredQueryExpression):
+            return expr.negate()
+        if expr is None:
+            return None
+        return self.not_token + self.token_separator + self.group_expression.format(expr=expr)
+
+    def convert_value_re(
+        self, r: SigmaRegularExpression, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression]:
+        """Escape the regular expression for a /.../ regex literal.
+
+        An unescaped / ends the literal, so it is escaped as \\/. The SurrealDB 2.x lexer treats
+        every \\/ as escaped slash, even after an escaped backslash, therefore escaped backslashes
+        (\\\\) are written as \\x5C, which means the same in the regex syntax of SurrealDB."""
+        regex = super().convert_value_re(r, state)
+        result = []
+        i = 0
+        while i < len(regex):
+            c = regex[i]
+            if c == "\\" and i + 1 < len(regex):
+                n = regex[i + 1]
+                result.append("\\x5C" if n == "\\" else c + n)
+                i += 2
+            elif c == "/":
+                result.append("\\/")
+                i += 1
+            else:
+                result.append(c)
+                i += 1
+        return "".join(result)
 
     # Surreal does not support field names with spaces
     def escape_and_quote_field(self, field_name: str) -> str:
