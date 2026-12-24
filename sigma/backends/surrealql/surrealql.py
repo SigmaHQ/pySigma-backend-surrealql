@@ -1,6 +1,6 @@
 from sigma.conversion.deferred import DeferredQueryExpression
 from sigma.conversion.state import ConversionState
-from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
+from sigma.exceptions import SigmaConfigurationError, SigmaFeatureNotSupportedByBackendError
 from sigma.rule import SigmaRule
 from sigma.conversion.base import TextQueryBackend
 from sigma.conditions import (
@@ -181,15 +181,29 @@ class SurrealQLBackend(TextQueryBackend):
         ""  # String used as query if final query only contains deferred expression
     )
 
-    table = "<TABLE_NAME>"
+    # Placeholder used as table name if the backend option "table" is not set.
+    table: str = "<TABLE_NAME>"
 
+    def __init__(self, processing_pipeline=None, collect_errors: bool = False, **backend_options):
+        super().__init__(processing_pipeline, collect_errors, **backend_options)
+        table = backend_options.get("table")
+        if table is not None:
+            if not isinstance(table, str) or table == "":
+                raise SigmaConfigurationError("SurrealQL backend option 'table' must be a nonempty string.")
+            self.table = self.quote_table(table)
+
+    @staticmethod
+    def quote_table(table: str) -> str:
+        """Quote a table name with backticks if it is not a plain identifier."""
+        if re.match("^[a-zA-Z_][a-zA-Z0-9_]*$", table):
+            return table
+        return "`" + table.replace("\\", "\\\\").replace("`", "\\`") + "`"
 
     def finalize_query_default(
         self, rule: SigmaRule, query: str, index: int, state: ConversionState
     ) -> Any:
         """Finalize query by setting up the structure."""
-        sqlite_query = f"SELECT * FROM {self.table} WHERE {query};"
-        return sqlite_query
+        return f"SELECT * FROM {self.table} WHERE {query};"
 
     # Surreal does not support field names with spaces
     def escape_and_quote_field(self, field_name: str) -> str:

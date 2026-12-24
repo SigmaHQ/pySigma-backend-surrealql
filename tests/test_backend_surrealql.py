@@ -1,6 +1,7 @@
 import pytest
 from sigma.collection import SigmaCollection
 from sigma.backends.surrealql import SurrealQLBackend
+from sigma.exceptions import SigmaConfigurationError
 
 
 @pytest.fixture
@@ -307,3 +308,35 @@ def test_surrealql_fts_keywords_num(surrealql_backend: SurrealQLBackend):
         str(e.value)
         == "Value-only number expressions (i.e Full Text Search or 'keywords' search) are not supported by the backend."
     )
+
+
+TABLE_TEST_RULE = """
+    title: Test
+    status: test
+    logsource:
+        category: test_category
+        product: test_product
+    detection:
+        sel:
+            fieldA: valueA
+        condition: sel
+"""
+
+
+@pytest.mark.parametrize(
+    "table,expected",
+    [
+        ("events", "events"),
+        ("my table", "`my table`"),
+        ("with`tick", "`with\\`tick`"),
+    ],
+)
+def test_surrealql_table_option(table, expected):
+    assert SurrealQLBackend(table=table).convert(SigmaCollection.from_yaml(TABLE_TEST_RULE)) == [
+        f"SELECT * FROM {expected} WHERE fieldA='valueA';"
+    ]
+
+
+def test_surrealql_table_option_empty():
+    with pytest.raises(SigmaConfigurationError, match="table"):
+        SurrealQLBackend(table="")
