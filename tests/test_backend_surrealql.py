@@ -194,7 +194,35 @@ def test_surrealql_field_name_with_whitespace(surrealql_backend: SurrealQLBacken
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE field_name='value';"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE `field name`='value';"]
+    )
+
+
+def test_surrealql_field_name_quoting(surrealql_backend: SurrealQLBackend):
+    assert (
+        surrealql_backend.convert(
+            SigmaCollection.from_yaml(
+                r"""
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    Image-Name: a
+                    1field: b
+                    nested.sub field.leaf: c
+                    with`tick: d
+                    back\slash: e
+                    plain_Field1: f
+                condition: sel
+        """
+            )
+        )
+        == [
+            "SELECT * FROM <TABLE_NAME> WHERE `Image-Name`='a' AND `1field`='b' AND nested.`sub field`.leaf='c' AND `with\\`tick`='d' AND `back\\\\slash`='e' AND plain_Field1='f';"
+        ]
     )
 
 

@@ -191,10 +191,23 @@ class SurrealQLBackend(TextQueryBackend):
         sqlite_query = f"SELECT * FROM {self.table} WHERE {query};"
         return sqlite_query
 
-    # Surreal does not support field names with spaces
+    # Pattern of a path segment that SurrealQL accepts as an unquoted identifier.
+    plain_identifier_pattern: ClassVar[Pattern] = re.compile("^[a-zA-Z_][a-zA-Z0-9_]*$")
+
     def escape_and_quote_field(self, field_name: str) -> str:
-        """ Escape and quote field name """
-        return field_name.replace(" ", "_")
+        """
+        Escape and quote field name. Dots separate the parts of a nested field path. Each part
+        that is not a plain identifier (e.g. it contains spaces or dashes or starts with a digit)
+        is wrapped in backticks, with backslashes and backticks inside it escaped.
+        """
+        return ".".join(
+            (
+                segment
+                if self.plain_identifier_pattern.match(segment)
+                else "`" + segment.replace("\\", "\\\\").replace("`", "\\`") + "`"
+            )
+            for segment in field_name.split(".")
+        )
 
 
     # TODO: not sure, but could not be handled in SurrealDB
