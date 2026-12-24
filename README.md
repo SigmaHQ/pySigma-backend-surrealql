@@ -16,6 +16,14 @@ This project is currently maintained by:
 * [obviouslynotraffa](https://github.com/obviouslynotraffa/)
 
 
+### String matching
+String values are matched case-insensitively, as defined by the Sigma specification. The backend
+compares the lowercased field value (`string::lowercase`) with the lowercased Sigma value. The
+`|cased` modifier switches to case-sensitive matching. Values with wildcards in the middle are
+converted into anchored regular expressions matched with `string::matches`. All string
+expressions are guarded with `type::is::string`, because the SurrealQL string functions raise an
+error on `NONE`, `NULL` and non-string values.
+
 ### Known issues/limitations
 * This [issue](https://github.com/obviouslynotraffa/pySigma-backend-surrealql/issues/1)
 * In the future, `AND` or `OR` lists could be converted into the `IN` operator, but this is not a priority for now
