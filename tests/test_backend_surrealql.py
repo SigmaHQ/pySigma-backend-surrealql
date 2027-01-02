@@ -352,7 +352,7 @@ def test_surrealql_not_and_expression(surrealql_backend: SurrealQLBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE_NAME> WHERE ! (fieldA='valueA' AND fieldB='valueB');"]
+        == ["SELECT * FROM <TABLE_NAME> WHERE !(fieldA='valueA' AND fieldB='valueB');"]
     )
 
 
