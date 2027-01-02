@@ -48,6 +48,8 @@ class SurrealQLBackend(TextQueryBackend):
     or_token: ClassVar[str] = "OR"  # Token used for OR operations
     and_token: ClassVar[str] = "AND"  # Token used for AND operations
     not_token: ClassVar[str] = "!"  # Token used for NOT operations (SurrealQL has no NOT keyword)
+    not_expression: ClassVar[str] = "{backend.not_token}{expr}"  # No separator between ! and the negated expression
+    not_group_operand: ClassVar[bool] = True  # ! binds tighter than comparisons, so the negated expression is always grouped
     eq_token: ClassVar[str] = "="  # Token used for equality comparison
 
 
@@ -219,18 +221,6 @@ class SurrealQLBackend(TextQueryBackend):
         """ Escape and quote field name """
         return field_name.replace(" ", "_")
 
-
-    def convert_condition_not(
-        self, cond: ConditionNOT, state: ConversionState
-    ) -> Union[str, DeferredQueryExpression, None]:
-        """Negation with '!' binds tighter than comparisons, so the negated expression is always grouped."""
-        arg = cond.args[0]
-        if arg is not None and arg.__class__ not in self.precedence:
-            expr = self.convert_condition(arg, state)
-            if isinstance(expr, DeferredQueryExpression):  # pragma: no cover
-                return expr.negate()
-            return self.not_token + self.group_expression.format(expr=expr)
-        return super().convert_condition_not(cond, state)
 
     # TODO: not sure, but could not be handled in SurrealDB
     def convert_condition_val_str(
